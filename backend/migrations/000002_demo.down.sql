@@ -1,0 +1,2 @@
+DELETE FROM vat_audit_log
+WHERE full_vat IN ('LT000000001', 'PL0000000001');

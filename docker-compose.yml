@@ -1,0 +1,101 @@
+services:
+  # 1. PostgreSQL
+  db:
+    image: postgres:16-alpine
+    container_name: vies_postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - internal_network
+    restart: unless-stopped
+
+  # 2. Redis
+  cache:
+    image: redis:7-alpine
+    container_name: vies_redis
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    networks:
+      - internal_network
+    restart: unless-stopped
+
+  # 3. Go Backend 
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: vies_backend
+    environment:
+      - DB_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?sslmode=disable
+      - REDIS_URL=redis://cache:6379/0
+      - ADMIN_EMAILS=${ADMIN_EMAILS}
+      - SECRET_KEY=${SECRET_KEY}
+      - SMTP_HOST=${SMTP_HOST}
+      - SMTP_PORT=${SMTP_PORT}
+      - SMTP_USER=${SMTP_USER}
+      - SMTP_PASS=${SMTP_PASS}
+      - SMTP_FROM=${SMTP_FROM}
+      - SMTP_FROM_NAME=${SMTP_FROM_NAME}
+      - FRONTEND_BASE_URL=${FRONTEND_BASE_URL}
+      - CACHE_TTL=${CACHE_TTL}
+      - VIES_API_TIMEOUT=${VIES_API_TIMEOUT}
+      - APP_ENV=${APP_ENV}
+    depends_on:
+      - db
+      - cache
+    networks:
+      - internal_network
+      - public_network
+    restart: unless-stopped
+
+  # 4. React Public Frontend
+  public-app:
+    build:
+      context: ./frontend-public
+      dockerfile: Dockerfile
+    container_name: vies_public_app
+    networks:
+      - public_network
+    restart: unless-stopped
+
+  # 5. React Admin Frontend
+  admin-app:
+    build:
+      context: ./frontend-admin
+      dockerfile: Dockerfile
+    container_name: vies_admin_app
+    networks:
+      - public_network
+    restart: unless-stopped
+
+  # 6. Nginx Gateway
+  gateway:
+    image: nginx:alpine
+    container_name: vies_gateway
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - backend
+      - public-app
+      - admin-app
+    networks:
+      - public_network
+
+# Saving data when restarting
+volumes:
+  postgres_data:
+  redis_data:
+
+# Isolation of networks for security
+networks:
+  internal_network:
+    internal: true
+  public_network:
+    driver: bridge
